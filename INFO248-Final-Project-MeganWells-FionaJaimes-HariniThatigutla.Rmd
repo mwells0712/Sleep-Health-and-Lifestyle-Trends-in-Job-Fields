@@ -1,0 +1,482 @@
+---
+title: "Sleep, Health, and LifeStyle Trends Between Everyday Individuals"
+author: "Megan Wells, Fiona Jaimes, Harini Thatigutla"
+date: "2024-12-13"
+output:
+  pdf_document:
+    number_sections: true
+    fig_caption: true
+  word_document: default
+---
+```{r echo = FALSE, message = FALSE, warning = FALSE}
+library(dplyr)
+library(ggplot2)
+library(knitr)
+library(gridExtra)
+library(caret)
+library(kableExtra)
+library(broom)
+```
+
+This project analyzed a Kaggle data set on sleep, health, and lifestyle trends, containing 400 observations and 13 variables. Our study investigated the relationship between stress levels, sleep duration, and physical activity, with a focus on how these variables influence specific individuals in the workforce. 
+
+**Our Objectives:**
+
+1\. How stress levels and occupation predict sleep duration.
+
+2\. How physical activity relates to stress levels and sleep duration.
+
+For each question, we will use the supervised learning technique containing a set of predictors and an outcome variable. The data set variables include demographic, health, and lifestyle information, such as:
+
+-   **Person_ID**: Unique identifier for each individual.
+-   **Gender**: Gender of the individual.
+-   **Age**: Age of the individual.
+-   **Occupation**: Profession, categorized into 11 distinct types
+    (e.g., nurses, doctors, engineers, teachers, etc.).
+-   **Sleep_Duration**: Number of hours slept per day.
+-   **Quality_of_Sleep**: Subjective sleep quality.
+-   **Physical_Activity_Level**: Daily physical activity duration in minutes.
+-   **Stress_Level**: Stress levels on a scale from 1–10.
+-   **BMI_Category**: Body Mass Index category.
+-   **Blood_Pressure**: Blood pressure readings.
+-   **Heart_Rate**: Resting heart rate.
+-   **Daily_Steps**: Steps taken daily.
+-   **Sleep_Disorder**: Indicates whether a sleep disorder is present.
+
+# Question 1: *How does the correlation between stress and occupation impact an individual's sleep duration?*
+
+Variables in the data set:\
+"Occupation" : The profession of a person. This variable contains 11 types of occupations, with the majority of people being nurses, doctors, or engineers. Other occupations include accountants, sales representatives, software engineers, lawyers, managers, salespersons, scientists, and teachers.\
+"Stress_Level" (Scale: 1-10): A subjective rating of the stress level experienced by a person, ranging from 1 to 10. These will be split into categories: low, medium, and high. \
+"Sleep_Duration" (hours): The average number of hours the individual sleeps each night.\
+The response variable in this question is "Sleep_Duration", with "Stress_Level" and "Occupation" being set as predictors.
+
+## Import Data
+
+```{r echo = FALSE, message = FALSE, warning = FALSE}
+question1 <- read.csv('Sleep_health_and_lifestyle_dataset.csv')
+```
+
+## Clean Data
+
+Since there are no NA's in this data, we do not need to remove anything. However, there are a few steps necessary to ensure consistent readability throughout this question.
+
+For this question, only 3 variables are used from the overall data set: "Occupation", "Stress.Level", and "Sleep.Duration". We can select these three variables, allowing us to only focus on the relevant data.
+
+Sometimes, having periods in variable names can cause issues within our R code. Therefore, for consistency, we will change the names of the variables to have underscores (\_) as spaces instead of periods (.). Since "Occupation" is a categorical variable, we will factor it.
+
+As a way to find more information about how "Stress_Level" can affect "Sleep_Duration", we can turn "Stress_Level" into a categorical variable with levels low, medium and high. These levels will represent the amount of stress an individual experiences.
+```{r echo = FALSE, message = FALSE, warning = FALSE}
+question1 <- question1 %>%
+  select(Occupation, Stress.Level, Sleep.Duration)
+
+question1$Occupation <- as.factor(question1$Occupation)
+
+question1 <- question1 %>%
+  rename(Stress_Level = Stress.Level, Sleep_Duration = Sleep.Duration)
+
+question1 <- question1 %>%
+  mutate(Stress_Level = cut(Stress_Level,
+                               breaks = c(0, 3, 6, 10),
+                               labels = c("Low", "Medium", "High"),
+                               include.lowest = TRUE))
+
+
+```
+
+After this cleaning process of selecting and converting variables, there are 374 observations and 3 variables within our data.
+
+## Explore Data
+To get a better look at each individual variable, we can explore our data using histograms and frequency tables. For the “Sleep_Duration” variable, we can use a histogram to see its distribution. For "Stress_Level" and "Occupation", we can use a frequency table, and also add a proportion colomn to check for a degree of imbalance. Stress_Level is a categorical variable split into levels low, medium and high. 
+
+Below, there are many points worth noting. Based on these results, the majority of people in this data set are getting an average of 8 hours of sleep a night, with the least amount of people getting an average of 7 hours of sleep a night. Although "Sleep_Duration" can be values between 1 and 10, individuals in the data only reported hours between 6 and 8. These participants are experiencing stress levels ranging from low-high, with the majority of individuals experiencing medium stress levels. Lastly, most people are nurses or doctors with the least amount of people being managers or sales representatives. 
+
+```{r echo = FALSE, message = FALSE, warning = FALSE, fig.width= 4, fig.height = 4, fig.align = "center", fig.pos = "H", fig.cap = "Distribution of Sleep Duration"}
+sleephist <- ggplot(question1, aes(x = Sleep_Duration)) +
+  geom_histogram(binwidth = 1, fill = "magenta", color = "black") +
+  labs(title = "Distribution of Sleep Duration", x = "Sleep Duration in hours", y = "Frequency")
+sleephist
+```
+```{r echo = FALSE, message = FALSE, warning = FALSE, align = "center"}
+stress_table <- as.data.frame(table(question1$Stress_Level))
+colnames(stress_table) <- c("Stress Category", "Frequency")
+stress_table$Proportion <- round((stress_table$Frequency / sum(stress_table$Frequency)) * 100, 2)
+kable(stress_table, caption = "Frequency Table of Stress Categories with Proportions")
+```
+```{r echo = FALSE, message = FALSE, warning = FALSE, align = "center"}
+occupation_table <- as.data.frame(table(question1$Occupation))
+colnames(occupation_table) <- c("Occupation", "Frequency")
+occupation_table$Proportion <- round((occupation_table$Frequency / sum(occupation_table$Frequency)) * 100, 2)
+kable(occupation_table, caption = "Frequency Table of Occupation with Proportions")
+
+```
+
+
+## Create Training and Test Sets
+
+Using training and test sets helps us fit a model that works best with the data, preventing over fitting. As stated before, the response variable for this question is "Sleep_Duration", with "Occupation" and "Stress_Level" as predictors.
+```{r echo = FALSE, message = FALSE, warning = FALSE}
+set.seed(123)
+train_index <- createDataPartition(question1$Sleep_Duration, p = 0.7, list = FALSE)
+train_set <- question1[train_index, ]
+test_set <- question1[-train_index, ]
+```
+
+## Random Forest Fitting
+
+One model we can use with this data is a random forest model. This model will give us key information about how these specific variables affect "Sleep_Duration". We will first fit the data.
+```{r echo = FALSE, message = FALSE, warning = FALSE}
+RNGversion("4.3.2")
+set.seed(123456)
+ctrl <- trainControl(method = "repeatedcv", number = 10, repeats = 3, classProbs = TRUE)
+rfmod1 <- suppressWarnings(train(Sleep_Duration ~ ., data = train_set, method = "rf", trControl = ctrl, tuneLength = 10))
+
+
+# We are going to make the output for the random forest model look formal to provide the best readability possible. 
+
+rfresults1 <- rfmod1$results
+rftable1 <- rfresults1[,c('mtry', 'RMSE', 'Rsquared', 'MAE', 'RMSESD', 'RsquaredSD', 'MAESD')]
+kable(rftable1, caption = 'Random Forest Model Results', digits = 3)
+
+```
+
+After fitting this random forest model, the best fit is found when mtry = 9.
+
+
+## Using Random Forest
+
+Now, we can use mtry = 9 to study the fit and find predictors that seem significant. This will provide us with answers on what seems to affect one's "Sleep_Duration". 
+```{r echo = FALSE, message = FALSE, warning = FALSE}
+rf.mod1 <- suppressWarnings(train(Sleep_Duration ~ ., 
+                                  data = train_set, 
+                                  method = "rf", 
+                                  trControl = ctrl, 
+                                  preProcess = c("center", "scale"), 
+                                  tuneGrid = data.frame(mtry = 9)))
+
+
+imp.rf <- varImp(rf.mod1)
+df.imp_rf <- imp.rf$importance
+kable(df.imp_rf, caption = 'Predictor Importance of Random Forest Model')
+
+
+```
+
+Based on this model's results, "Stress_LevelHigh" is shown to be extremely important. This concludes that having high stress levels can severely alter a regular sleep duration. Overall, some predictors are more significant than others. Below are the 4 most significant predictors in the model:
+
+Stress_LevelHigh
+Stress_LevelMedium
+OccupationTeacher
+OccupationEngineer
+
+\newpage
+## Random Forest RMSE 
+
+Calculating the RMSE for this random forest model allows us to see how well this model fits the data. 
+```{r echo = FALSE, message = FALSE, warning = FALSE}
+rf_predictions <- predict(rf.mod1, newdata = test_set)
+rf_predictions_numeric <- as.numeric(rf_predictions)  
+
+rf_rmse <- sqrt(mean((rf_predictions_numeric - test_set$Sleep_Duration)^2))
+
+rmse_results <- data.frame(
+  Model = c("Random Forest"),
+  RMSE = c(rf_rmse)
+)
+
+kable(rmse_results, caption = "RMSE Random Forest Model")
+
+```
+
+Based on what is shown above, we can see that the random forest model fits about 21% of the data.
+
+## Linear Regression Fitting
+
+Another model we can use with this data is a linear regression model. We can then use this model to compare results from the random forest model. 
+```{r echo = FALSE, message = FALSE, warning = FALSE}
+lm_model1 <- lm(Sleep_Duration ~ ., data = train_set)
+coeftable <- tidy(lm_model1) 
+  kable(coeftable, caption = 'Question 1 Linear Regression Model')
+
+```
+
+By looking at the coefficients of the model, specific "Occupation" levels and "Stress_Level" categories seem to increase or decrease "Sleep_Duration" more than others. For example, "Stress_LevelHigh" decreases "Sleep_Duration" by -1.92 on average per unit increase. "OccupationEngineer" seems to increase "Sleep_Duration" by 0.41 on average per unit increase. "OccupationScientist" seems to decrease "Sleep_Duration" by -0.76 on average per unit increase. Listed below are the variables in this model ranked from most significant to least significant, based off their p-values. 
+
+"Stress_LevelHigh"
+"Stress_LevelMedium"
+"OccupationEngineer"
+"OccupationTeacher"
+"OccupationScientist"
+"OccupationSalesperson"
+"OccupationDoctor"
+"OccupationLawyer"
+"OccupationNurse"
+"OccupationManager"
+"OccupationSales Representative"
+"OccupationSoftware Engineer"
+
+This proves that having a high stress level, or being in the education or engineering field can severely effect one's sleep duration.
+
+\newpage
+## Linear Regression RMSE
+
+Calculating the RMSE for this regression model allows us to see how well this model fits the data. 
+```{r echo = FALSE, message = FALSE, warning = FALSE}
+predictions <- predict(lm_model1, newdata = test_set)
+
+rmse_value <- RMSE(predictions, test_set$Sleep_Duration)
+
+rmse_val_results <- data.frame(
+  Model = c("Linear Regression"),
+  RMSE = c(rmse_value)
+)
+
+kable(rmse_val_results, caption = "RMSE Linear Regression")
+
+```
+
+Based on what is shown above, we can see that the linear regression model fits about 29% of the data. This shows that this model fits the data better than the random forest model. 
+
+
+
+## Conclusion
+
+To summarize our findings, we can compare the results from both the random forest and linear regression model.
+```{r echo = FALSE, message = FALSE, warning = FALSE, fig.width= 3, fig.height = 3}
+significant_predictors <- data.frame(
+  Predictor = c("Stress_LevelHigh", "Stress_LevelMedium", "OccupationTeacher", 
+                "OccupationEngineer", "OccupationScientist", "OccupationDoctor", 
+                "OccupationSalesperson", "OccupationLawyer", "OccupationNurse"),
+  Random_Forest = c(100.000, 23.765, 10.686, 9.386, 2.827, 3.002, 1.367, 0.812, 1.730),
+  Linear_Regression = c(-1.924, -0.690, -0.386, 0.414, -0.762, 0.251, 0.414, 0.183, 0.141),
+  Linear_Regression_p_value = c(0.0000000, 0.0000000, 0.0000002, 0.0000000, 0.0000043, 
+                                0.0001644, 0.0000056, 0.0078744, 0.0456080)
+)
+
+kable(significant_predictors, 
+      caption = "Significant Predictors Comparison",
+      digits = 3, align = "c") 
+
+rmse_comparison <- data.frame(
+  Model = c("Random Forest", "Linear Regression"),
+  RMSE = c(rf_rmse, rmse_value))
+
+
+kable(rmse_comparison, 
+      caption = "RMSE Comparison",
+      digits = 3, align = "c")
+
+
+```
+
+In conclusion, "Stress_Level" and "Occupation" can impact one's "Sleep_Duration" depending on the amount of stress someone is experiencing, or the type of occupation they are in. Both of these models show that having a high amount of stress can severely impact one's sleep duration. Along with this, both of these models saw that being an engineer or a teacher can affect sleep duration. Although these models do not give the exact same information, their conclusions are very similar. The linear regression model fits more of the data than the random forest model. 
+
+\newpage
+# Question 2: *How does Physical Activity Impact an Individual’s Stress Levels and Sleep Duration?*
+
+Variables in the data set:\
+"Physical_Activity": The number of minutes a person engages in physical activity daily.\
+"Stress_Level" (Scale: 1-10): A subjective rating of the stress level experienced by a person, ranging from 1 to 10. These will be split into categories: low, medium, and high. \
+"Sleep_Duration" (hours): The average number of hours the individual sleeps each night.\
+The response variable in this question is "Physical_Activity", with "Stress_Level" and "Sleep_Duration" being set as predictors. \ 
+
+## Import Data
+
+```{r echo = FALSE, message = FALSE, warning = FALSE}
+question2 <- read.csv('Sleep_health_and_lifestyle_dataset.csv')
+```
+
+## Clean data
+
+Since there are no NA's in this data, we do not need to remove any values. However, there are a few steps necessary to ensure consistent readability throughout this question.
+
+For this question, only 3 variables are used from the overall data set: "Stress.Level", and "Sleep.Duration", and "Physical.Activity.Level". We can select those three variables, allowing us to only focus on the relevant data.
+
+Like stated before, having periods in variable names can cause issues within our R code. Therefore, for consistency, we will change the names of the variables to have underscores (\_) as spaces instead of periods (.). Since "Physical.Activity.Level" is long, we can rename it to just "Physical_Activity".
+
+As a way to find more information about how "Stress_Level" can affect "Sleep_Duration", we can turn "Stress_Level" into a categorical variable with levels low, medium and high. These levels will represent the amount of stress an individual experiences. 
+```{r echo = FALSE, message = FALSE, warning = FALSE}
+question2 <- question2 %>%
+  select(Stress.Level, Sleep.Duration, Physical.Activity.Level)
+
+question2 <- question2 %>%
+  rename(Stress_Level = Stress.Level, Sleep_Duration = Sleep.Duration, Physical_Activity = Physical.Activity.Level)
+
+
+question2 <- question2 %>%
+  mutate(Stress_Level = cut(Stress_Level,
+                               breaks = c(0, 3, 6, 10),
+                               labels = c("Low", "Medium", "High"),
+                               include.lowest = TRUE))
+
+```
+
+After this cleaning process of selecting and converting variables, there are 374 observations and 3 variables within our data, similar to question 1.
+
+## Explore Data
+
+To get a better look at each individual variable, we can explore our data using histograms and frequency tables. For “Sleep_Duration” and "Physical_Activity", we can use histograms to see its distribution. For "Stress_Level", we can use a frequency table, and also add a proportion colomn to check for a degree of imbalance. Stress_Level is a categorical variable split into levels low, medium and high. 
+
+Below, there are many points worth noting. Through the “Physical_Activity” histogram, we are able to see that there are many people with physical activity levels of 0, 45, 60, 75 and 90. Same as the previous question, most people experience 8 hours of sleep and the least amount of people experience 7 hours of sleep. Although “Sleep_Duration” can be recorded values between 1 and 10, these individuals only reported hours between 6 and 8. Individuals in this data are experiencing stress levels ranging from low-high, with the majority experiencing high stress levels.
+```{r echo = FALSE, message = FALSE, warning = FALSE, fig.align='center', fig.cap = "Frequency Table of Stress Categories with Proportions"}
+stress_table <- as.data.frame(table(question2$Stress_Level))
+colnames(stress_table) <- c("Stress Category", "Frequency")
+stress_table$Proportion <- round((stress_table$Frequency / sum(stress_table$Frequency)) * 100, 2)
+kable(stress_table, caption = "Frequency Table of Stress Categories with Proportions")
+
+```
+```{r echo = FALSE, message = FALSE, warning = FALSE, fig.width= 4, fig.height = 4, fig.align='center', fig.cap= "Distribution of Physical Activity"}
+ggplot(question2, aes(x = Physical_Activity)) +
+  geom_histogram(binwidth = 1, fill = "blue", color = "black") +
+  labs(title = "Distribution of Physical Activity", x = "Physical Activity Level", y = "Frequency")
+```
+```{r echo = FALSE, message = FALSE, warning = FALSE, fig.width= 4, fig.height = 4, fig.align='center', fig.cap = "Distribution of Sleep Duration"}
+sleephist <- ggplot(question2, aes(x = Sleep_Duration)) +
+  geom_histogram(binwidth = 1, fill = "magenta", color = "black") +
+  labs(title = "Distribution of Sleep Duration", x = "Sleep Duration in Hours", y = "Frequency")
+sleephist
+```
+
+
+## Create Training and Testing Sets
+
+Using training and test sets helps us fit a model that works best with the data, preventing over fitting. As stated before, the response variable for this question is "Physical_Activity", with "Sleep_Duration" and "Stress_Level" as predictors.
+```{r echo = FALSE, message = FALSE, warning = FALSE}
+set.seed(123)
+train_index <- createDataPartition(question2$Physical_Activity, p = 0.7, list = FALSE)
+train_set <- question2[train_index, ]
+test_set <- question2[-train_index, ]
+```
+
+## Random Forest Fitting
+
+One model we can use with this data is a random forest model. This model will give us key information about how these variables affect "Physical_Activity". We will first fit the data to a random forest model.
+```{r echo = FALSE, message = FALSE, warning = FALSE}
+RNGversion("4.3.2")
+set.seed(123476)
+ctrl <- trainControl(method = "repeatedcv", number = 10, repeats = 3, classProbs = TRUE)
+
+rfmod2 <- suppressWarnings(train(Physical_Activity ~ ., data = train_set, method = 'rf',trControl = ctrl, tuneLength = 2))
+
+
+# We are going to make the output for the random forest model look formal to provide the best readability possible. 
+
+rfresults2 <- rfmod2$results
+rftable2 <- rfresults2[,c('mtry', 'RMSE', 'Rsquared', 'MAE', 'RMSESD', 'RsquaredSD', 'MAESD')]
+kable(rftable2, caption = 'Random Forest Model Results', digits = 3)
+
+#bstrf <- rfmod2$bestTune
+#bstrf
+
+```
+
+Based off this random forest model, it is found that this model preforms best when mtry = 2. Our model fit did not give us many splits, so there are only 2 rows in the table above. This is expected because there are not many predictors in this model. 
+
+## Using Random Forest
+
+Now, we can use mtry = 2 to study the fit and find predictors that seem significant. This will provide us with answers on what seems to affect "Physical_Activity". 
+```{r echo = FALSE, message = FALSE, warning = FALSE}
+ctrl <- trainControl(method = "repeatedcv", number = 6, repeats = 3)
+rf.mod1 <- suppressWarnings(train(Physical_Activity ~ ., data = train_set, method = "rf", 
+                 trControl = ctrl, 
+                 tuneGrid = data.frame(mtry = 2)))
+
+imp.rf <- varImp(rf.mod1)
+df.imp <- imp.rf$importance
+kable(df.imp, caption = 'Predictor Importance of Random Forest Model')
+
+
+```
+
+Based on this model's results, "Sleep_Duration" is shown to be extremely important. This concludes that getting sleep can affect "Physical_Activity" throughout the day. "Stress_LevelHigh" also seems to be important, showing that high levels of stress can also affect "Physical_Activity".
+
+## Random Forest RMSE 
+
+Calculating the RMSE for this random forest model allows us to see how well the model fits the data. 
+```{r echo = FALSE, message = FALSE, warning = FALSE}
+
+rf_predictions <- predict(rfmod2, newdata = test_set)
+rf_predictions_numeric <- as.numeric(rf_predictions)  
+
+rf_rmse <- sqrt(mean((rf_predictions_numeric - test_set$Physical_Activity)^2))
+
+
+rmse_results <- data.frame(
+  Model = c("Random Forest"),
+  RMSE = c(rf_rmse)
+)
+
+kable(rmse_results, caption = "RMSE Random Forest Models")
+```
+
+Based on what is shown above, we can see that the random forest model fits about 13.2% of the data. 
+
+## Linear Regression Fitting
+
+Another model we can use with this data is a linear regression model. We can then use this model to compare results from the random forest model. 
+```{r echo = FALSE, message = FALSE, warning = FALSE}
+lm_model2 <- lm(Physical_Activity ~ ., data = train_set)
+coeftable <- tidy(lm_model2) 
+  kable(coeftable, caption = 'Question 2 Linear Regression Model')
+```
+
+By looking at this linear regression model, we can see that there are many significant variables. "Stress_LevelMedium" seems to increase "Physical_Activity" by 22.03 per unit increase. "Stress_LevelHigh" seems to increase "Physical_Activity" by 23.02 per unit increase. 'Sleep_Duration" seems to affect "Physical_Activity" by 13.44 per unit increase. This shows that having high stress levels and getting sleep can affect one's physical activity. Listed below are the significant variables in this model ranked from most significant to least significant. 
+
+"Stress_LevelMedium"
+"Sleep_Duration"
+"Stress_LevelHigh"
+
+## Linear Regression RMSE
+
+Calculating the RMSE for this regression model allows us to see how well the model fits the data. 
+```{r echo = FALSE, message = FALSE, warning = FALSE}
+predictions <- predict(lm_model2, newdata = test_set)
+
+rmse_value <- RMSE(predictions, test_set$Physical_Activity)
+
+rmse_val_results <- data.frame(
+  Model = c("Linear Regression"),
+  RMSE = c(rmse_value)
+)
+
+kable(rmse_val_results, caption = "RMSE Linear Regression")
+
+```
+
+Based on what is shown above, we can see that the linear regression model fits about 18% of the data. This shows that this model fits the data better than the random forest model. 
+
+\newpage
+## Conclusion 
+
+To summarize our findings, we can compare the results from both the random forest and linear regression model.
+```{r echo = FALSE, message = FALSE, warning = FALSE}
+question2_significant_predictors <- data.frame(
+  Predictor = c("Stress_LevelHigh", "Stress_LevelMedium", "Sleep_Duration"),
+  Random_Forest = c(1.129, 0.000, 100.000),
+  Linear_Regression = c(23.018, 22.034, 13.436),
+  Linear_Regression_p_value = c(0.0036732, 0.0000023, 0.0001714)
+)
+
+kable(question2_significant_predictors, 
+      caption = "Question 2: Significant Predictors Comparison",
+      digits = 3, align = "c") 
+
+question2_rmse_comparison <- data.frame(
+  Model = c("Random Forest", "Linear Regression"),
+  RMSE = c(13.21104, 18.16176) 
+)
+
+kable(question2_rmse_comparison, 
+      caption = "Question 2: RMSE Comparison",
+      digits = 3, align = "c")
+
+
+```
+
+In conclusion, "Stress_Level" and "Sleep_Duration" can impact ones "Physical_Activity" depending on the amount of stress or hours of sleep someone is experiencing. Both of these models show that having stress can severely impact ones physical activity; however, the random forest model predicts "Stress_LevelHigh" is the most significant, whereas the regression model predicts "Stress_LevelMedium". Although these models do not give the exact same information, their conclusions give us key insights on what affects one's physical activity on a daily basis. The linear regression model fits more of the data than the random forest model. 
+
+# References
+
+Dataset:
+https://www.kaggle.com/datasets/uom190346a/sleep-health-and-lifestyle-dataset
+
